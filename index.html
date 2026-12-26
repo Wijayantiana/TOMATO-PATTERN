@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Seamless Pattern</title>
+<style>
+:root{--bg:#eef3ef;--ink:#17352b;--leaf:#1f6b4f;--card:#fff;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#10201a;--ink:#e3efe8;--leaf:#2f8a68;--card:#19302a;color-scheme:dark}}
+body{margin:0;padding:20px;max-width:640px;margin:auto;font:16px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+label{display:block;margin:12px 0}
+button{font:inherit;padding:12px 18px;margin:4px 4px 4px 0;border:0;border-radius:8px;background:var(--leaf);color:#fff}
+button:disabled{opacity:.4}
+#view{aspect-ratio:1;background-color:var(--card);background-size:50%;border:2px solid var(--leaf);margin-top:12px}
+</style>
+</head>
+<body>
+<h1>Seamless pattern</h1>
+<label>Pilih file SVG motif (boleh pilih banyak)<br><input id="files" type="file" accept=".svg,image/svg+xml" multiple></label>
+<label>Ukuran motif<br><input id="size" type="range" min="40" max="85" value="70"></label>
+<label><input id="usebg" type="checkbox" checked> Pakai warna latar <input id="color" type="color" value="#fdf6e9"></label>
+<button id="make" disabled>Acak pattern</button>
+<button id="save" disabled>Unduh SVG</button>
+<p id="msg">Pilih motif dulu.</p>
+<div id="view"></div>
+<script>
+const NS = "http://www.w3.org/2000/svg", T = 4000;
+const $ = id => document.getElementById(id);
+let motifs = [], result = "", url = "", uid = 0;
+
+$("files").onchange = async e => {
+  motifs = [];
+  const bad = [];
+  for (const f of e.target.files) {
+    const svg = new DOMParser().parseFromString(await f.text(), "image/svg+xml").documentElement;
+    if (svg.localName !== "svg") { bad.push(f.name); continue; }
+    if (!svg.getAttribute("viewBox")) {
+      const w = parseFloat(svg.getAttribute("width")), h = parseFloat(svg.getAttribute("height"));
+      if (!w || !h) { bad.push(f.name); continue; }
+      svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+    }
+    motifs.push(svg);
+  }
+  $("make").disabled = !motifs.length;
+  $("msg").textContent = `${motifs.length} motif siap.` + (bad.length ? ` Tidak terbaca: ${bad.join(", ")}` : "");
+  if (motifs.length) make();
+};
+
+// id dibuat unik supaya warna gradasi antar motif tidak tertukar
+function unique(node) {
+  const p = "m" + (++uid) + "-";
+  let text = new XMLSerializer().serializeToString(node);
+  text = text.replace(/\sid="([^"]+)"/g, ` id="${p}$1"`)
+             .replace(/url\((&quot;|["']?)#/g, `url($1#${p}`)
+             .replace(/href="#/g, `href="#${p}`);
+  return new DOMParser().parseFromString(text, "image/svg+xml").documentElement;
+}
+
+function make() {
+  const N = Math.max(3, Math.ceil(Math.sqrt(motifs.length)));
+  const cell = T / N, S = cell * $("size").value / 100, jitter = cell * 0.07;
+  const picks = Array.from({length: N * N}, (_, i) => motifs[i % motifs.length]);
+  for (let i = picks.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [picks[i], picks[j]] = [picks[j], picks[i]];
+  }
+  const root = document.createElementNS(NS, "svg");
+  root.setAttribute("width", T);
+  root.setAttribute("height", T);
+  root.setAttribute("viewBox", `0 0 ${T} ${T}`);
+  const add = (parent, tag, attrs) => {
+    const el = document.createElementNS(NS, tag);
+    for (const k in attrs) el.setAttribute(k, attrs[k]);
+    return parent.appendChild(el);
+  };
+  // potong semua isi tepat di tepi tile
+  add(add(add(root, "defs", {}), "clipPath", {id: "tile"}), "rect", {width: T, height: T});
+  const art = add(root, "g", {"clip-path": "url(#tile)"});
+  if ($("usebg").checked) add(art, "rect", {width: T, height: T, fill: $("color").value});
+  picks.forEach((m, i) => {
+    const x = (i % N) * cell + (cell - S) / 2 + (Math.random() * 4 - 2) * jitter;
+    const y = Math.floor(i / N) * cell + (cell - S) / 2 + (Math.random() * 4 - 2) * jitter;
+    for (const dx of [-T, 0, T]) for (const dy of [-T, 0, T]) {
+      if (x + dx >= T || x + dx + S <= 0 || y + dy >= T || y + dy + S <= 0) continue;
+      const c = unique(m);
+      c.setAttribute("x", x + dx);
+      c.setAttribute("y", y + dy);
+      c.setAttribute("width", S);
+      c.setAttribute("height", S);
+      art.appendChild(document.importNode(c, true));
+    }
+  });
+  result = new XMLSerializer().serializeToString(root);
+  URL.revokeObjectURL(url);
+  url = URL.createObjectURL(new Blob([result], {type: "image/svg+xml"}));
+  $("view").style.backgroundImage = `url(${url})`;
+  $("save").disabled = false;
+}
+
+$("make").onclick = make;
+$("usebg").onchange = $("color").onchange = $("size").onchange = () => motifs.length && make();
+$("save").onclick = () => {
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "pattern.svg";
+  a.click();
+};
+</script>
+</body>
+</html>
